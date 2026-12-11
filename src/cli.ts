@@ -7,6 +7,7 @@ import { capture, parseCatalog, triage } from "./trials/register.js";
 import { quality } from "./trials/quality.js";
 import { compare } from "./trials/compare.js";
 import { overlap } from "./trials/overlap.js";
+import { dualCheck } from "./trials/dualcheck.js";
 import { convert } from "./wire/describe.js";
 import { exportCells } from "./trials/export.js";
 
@@ -148,6 +149,27 @@ async function main(args: string[]): Promise<void> {
         ({ ...row, leftStates: [...leftStates], rightStates: [...rightStates] })) });
       return;
     }
+    case "dualcheck": {
+      exact(args, 6);
+      const settings = await data(args[5], 64 * 1024) as {
+        first: number; second: number; from: number; to: number; precision: number;
+        pairs: { reference: number; observed: number }[];
+      };
+      const run = number(args[4], "run");
+      if (args[3] !== "with") throw new Error("expected comparison connector 'with'");
+      const { first, second, from, to, precision, pairs } = settings;
+      if (!Array.isArray(pairs)) throw new Error("invalid dual-source settings");
+      const a = inspect(await loadVolumes(manifest), run);
+      const b = inspect(await loadVolumes(primary), run);
+      if (!a.report.zones.some(z => z.zone === first) ||
+          !b.report.zones.some(z => z.zone === second)) {
+        throw new Error("declared zone is absent");
+      }
+      output(dualCheck(a.trial, b.trial, {
+        firstZone: first, secondZone: second, from, to, precision, pairs,
+      }));
+      return;
+    }
     case "compare":
       exact(args, 3);
       output(compare(await loadReceipt(manifest), await loadReceipt(primary)));
@@ -160,7 +182,7 @@ async function main(args: string[]): Promise<void> {
       return;
     }
     default:
-      throw new Error("expected preview, quality, issue, verify, trace, compare, register, triage, export, pack, unpack, convert or overlap");
+      throw new Error("expected preview, quality, issue, verify, trace, compare, register, triage, export, pack, unpack, convert, overlap or dualcheck");
   }
 }
 

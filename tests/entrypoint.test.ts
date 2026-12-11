@@ -86,3 +86,30 @@ test("CLI runs custody triage before transfer and independently reopens it", asy
   const opened = await cli("unpack", file("transfer.json"));
   assert.deepEqual(JSON.parse(opened.stdout), { present: ["Tape"], unavailable: [], damaged: [], verified: true });
 });
+
+test("dualcheck CLI keeps missing, disagreement and insufficient reports apart", async t => {
+  const { file, cli } = await workspace(t);
+  // The same tape serves as both independent sources; probe 1 is declared in
+  // zone 5, so compare it against itself across two zone selections via two
+  // manifests pointing at separate byte-identical tapes.
+  const other = volume("Tape2", records());
+  await writeFile(file("source2.bin"), other.bytes);
+  await writeFile(file("manifest2.json"), JSON.stringify([{ label: other.label, file: "source2.bin" }]));
+  const settings = {
+    first: 5, second: 5, from: 10, to: 22, precision: 2,
+    pairs: [{ reference: 1, observed: 1 }],
+  };
+  await writeFile(file("dual.json"), JSON.stringify(settings));
+  const reply = JSON.parse((await cli(
+    "dualcheck", file("manifest.json"), file("manifest2.json"), "with", String(run), file("dual.json"),
+  )).stdout);
+  assert.equal(reply.run, run);
+  assert.equal(reply.considered, 3);
+  assert.deepEqual(reply.totals, { confirmed: 3, missing: 0, insufficient: 0, disagreement: 0 });
+  assert.deepEqual(reply.commonConfirmedRanges, [{ from: 10, to: 22, ticks: 3 }]);
+  await assert.rejects(
+    cli("dualcheck", file("manifest.json"), file("manifest2.json"), "with", String(run),
+      file("missing.json")),
+    /ENOENT/,
+  );
+});
